@@ -1,0 +1,8 @@
+.env
+.venv
+.git
+storage
+*.pdf
+**/*.pdf
+**/__pycache__
+*.zip

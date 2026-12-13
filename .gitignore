@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pdf
+*.zip
+*.faiss
+storage/*
+!storage/.gitkeep
+data/ncert/*
+!data/ncert/.gitkeep
