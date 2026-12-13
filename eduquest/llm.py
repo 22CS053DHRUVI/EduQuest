@@ -1,3 +1,83 @@
+import json
+import logging
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+
+logger = logging.getLogger(__name__)
+
+
+class GenerationError(RuntimeError):
+    """The provider could not return a usable final answer."""
+
+
+def require_answer(text, details=''):
+    if not isinstance(text, str) or not text.strip():
+        raise GenerationError(
+            'The model returned no final answer. Check reasoning settings and '
+            'the output token limit.' + (f' ({details})' if details else '')
+        )
+    return text.strip()
+
+
+class LMStudioProvider:
+    """Native LM Studio API; no conversation state or tool integrations."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        base = cfg.base_url.rstrip('/')
+        if base.endswith('/api/v1'):
+            base = base[:-7]
+        elif base.endswith('/v1'):
+            base = base[:-3]
+        self.url = base + '/api/v1/chat'
+        if not cfg.model:
+            raise ValueError('Set LLM_MODEL to the exact model ID in .env')
+
+    def generate(self, prompt):
+        cfg = self.cfg
+        payload = {
+            'model': cfg.model,
+            'input': prompt,
+            'temperature': cfg.temperature,
+            'max_output_tokens': cfg.max_new_tokens,
+            'stream': False,
+            'store': False,
+        }
+        if cfg.lmstudio_reasoning != 'auto':
+            payload['reasoning'] = cfg.lmstudio_reasoning
+        headers = {'Content-Type': 'application/json'}
+        if cfg.api_key:
+            headers['Authorization'] = f'Bearer {cfg.api_key}'
+        request = Request(self.url, data=json.dumps(payload).encode('utf-8'),
+                          headers=headers, method='POST')
+        try:
+            with urlopen(request, timeout=120) as response:
+                result = json.load(response)
+        except HTTPError as exc:
+            raise GenerationError(
+                f'LM Studio returned HTTP {exc.code}. Check the model, API '
+                'version, and reasoning setting (use auto for models that '
+                'do not support reasoning control).'
+            ) from exc
+        except (URLError, TimeoutError, ValueError) as exc:
+            raise GenerationError('Could not read the LM Studio response. Check the local server.') from exc
+        stats = result.get('stats') or {}
+        logger.info(
+            'LM Studio model=%s input_tokens=%s output_tokens=%s reasoning_tokens=%s tokens_per_second=%s',
+            cfg.model, stats.get('input_tokens'), stats.get('total_output_tokens'),
+            stats.get('reasoning_output_tokens'), stats.get('tokens_per_second')
+        )
+        text = '\n\n'.join(
+            item['content'] for item in (result.get('output') or [])
+            if item.get('type') == 'message' and isinstance(item.get('content'), str)
+            and item['content'].strip()
+        )
+        answer = require_answer(text, f"output_tokens={stats.get('total_output_tokens')}, reasoning_tokens={stats.get('reasoning_output_tokens')}")
+        if isinstance(stats.get('total_output_tokens'), int) and stats['total_output_tokens'] >= cfg.max_new_tokens:
+            logger.warning('LM Studio reached the configured output token limit; answer may be truncated.')
+        return answer
+
+
 class CompatibleProvider:
     def __init__(self, cfg):
         from openai import OpenAI
@@ -12,7 +92,15 @@ class CompatibleProvider:
                 raise ValueError('Set LLM_MODEL to the exact loaded chat model ID in .env')
             self.model = models[0].id
         result = self.client.chat.completions.create(model=self.model, messages=[{'role':'user','content':prompt}], temperature=self.cfg.temperature, max_tokens=self.cfg.max_new_tokens)
-        return result.choices[0].message.content or ''
+        if not result.choices:
+            raise GenerationError('The provider returned no completion choices.')
+        choice = result.choices[0]
+        logger.info('Compatible API model=%s finish_reason=%s usage=%s',
+                    self.model, choice.finish_reason, result.usage)
+        answer = require_answer(choice.message.content, f'finish_reason={choice.finish_reason}')
+        if choice.finish_reason == 'length':
+            logger.warning('The completion reached its token limit; answer may be truncated.')
+        return answer
 
 class TransformersProvider:
     def __init__(self, cfg):
@@ -43,4 +131,8 @@ class TransformersProvider:
         return self.tokenizer.decode(output[0, inputs['input_ids'].shape[1]:], skip_special_tokens=True)
 
 def make_provider(cfg):
-    return TransformersProvider(cfg) if cfg.provider == 'transformers' else CompatibleProvider(cfg)
+    if cfg.provider == 'transformers':
+        return TransformersProvider(cfg)
+    if cfg.provider == 'lmstudio' and cfg.lmstudio_api == 'native':
+        return LMStudioProvider(cfg)
+    return CompatibleProvider(cfg)

@@ -9,6 +9,7 @@ from eduquest.retrieval import Retriever
 from eduquest.llm import make_provider
 from eduquest.pipeline import Pipeline
 
+logging.basicConfig(level=logging.INFO)
 cfg = Settings().validate()
 engine = None
 init_lock = threading.Lock()

@@ -1,6 +1,7 @@
 import re
 import time
 import threading
+from .llm import GenerationError, require_answer
 
 MODES = {'Explain': 'Explain clearly in student-friendly language.', 'Short answer': 'Answer concisely.', 'Key points': 'Use concise bullet points.'}
 
@@ -37,8 +38,13 @@ class Pipeline:
         if not sources:
             return 'No sufficiently relevant evidence was found in the selected document.', [], {'retrieval':retrieval, 'generation':0.0}
         start = time.perf_counter()
-        with self.lock:
-            answer = self.provider.generate(prompt)
+        try:
+            with self.lock:
+                answer = require_answer(self.provider.generate(prompt))
+        except GenerationError as exc:
+            return f'Generation failed: {exc}', sources, {
+                'retrieval': retrieval, 'generation': time.perf_counter()-start
+            }
         valid = {x['id'] for x in sources}
         invalid = set(re.findall(r'\[(S\d+)\]', answer))-valid
         if invalid:

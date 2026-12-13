@@ -40,6 +40,8 @@ Linux/macOS: use python3.11 -m venv .venv, source .venv/bin/activate and cp .env
 
 **LM Studio (default):** load an instruction-tuned model (e.g. Mistral-7B-Instruct GGUF Q4_K_M), start the local server and run curl.exe http://127.0.0.1:1234/v1/models. Set LLM_MODEL to the exact model ID in .env. If authentication is enabled, set LLM_API_KEY. Never expose LM Studio publicly.
 
+The default `LMSTUDIO_API=native` uses LM Studio's native `/api/v1/chat` endpoint (requires LM Studio 0.4.0 or later). Keep `LLM_BASE_URL=http://127.0.0.1:1234/v1`; EduQuest derives the native URL. For Qwen3.5 use `LMSTUDIO_REASONING=off` to avoid spending the generation budget on thinking. Models that do not accept explicit reasoning controls can use `LMSTUDIO_REASONING=auto` (the request omits the reasoning field). Older installations can use `LMSTUDIO_API=compatible` to select the original OpenAI-compatible endpoint; reasoning control is not applied in that mode. Set an explicit model ID. Native requests are stateless and do not enable tool integrations. Token statistics are logged without prompt or document content. Empty model output is reported as a generation error, not a citation warning.
+
 **Transformers:** install requirements-transformers.txt and set LLM_PROVIDER=transformers. The default HF_MODEL is mistralai/Mistral-7B-Instruct-v0.1. Four-bit mode requires compatible CUDA/PyTorch/bitsandbytes. Full precision needs substantial memory; this provider is experimental.
 
 **Hosted APIs:** set LLM_PROVIDER=openai_compatible, HTTPS LLM_BASE_URL, LLM_MODEL and LLM_API_KEY. Retrieved library excerpts will be sent to the provider. Review its data policies and document rights. Private PDF processing with hosted models is disabled unless explicitly opted in.
@@ -63,7 +65,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Five core tests cover catalog discovery, invalid FAISS IDs, context budgeting, abstention and citation handling. Similarity is not calibrated confidence; citation IDs are checked for membership, not entailment. OCR and full chapter summarization are not implemented.
+Core tests cover catalog discovery, invalid FAISS IDs, context budgeting, abstention, citation handling, and mocked native LM Studio requests and response handling. Similarity is not calibrated confidence; citation IDs are checked for membership, not entailment. OCR and full chapter summarization are not implemented.
 
 ## Deployment preparation
 
