@@ -14,9 +14,10 @@ flowchart TD
     B --> C[LangChain token-aware chunking]
     C --> D[MPNet embeddings]
     D --> E[(FAISS per-document index)]
-    Q[Gradio question] --> F[Query embedding]
+    Q[Gradio question] --> S[Class / subject / chapter scope]
+    S --> F[One query embedding]
     F --> E
-    E --> G[Relevant chunks and page citations]
+    E --> G[Global top-k ranking and document/page citations]
     G --> H[Grounded prompt]
     H --> I[Configurable LLM provider]
     I --> J[Answer and source explorer]
@@ -58,6 +59,19 @@ python app.py
 
 Open http://127.0.0.1:7860. Index creation is optional; library indexes are also built lazily. Upload mode indexes private PDFs in memory, though Gradio may retain temporary upload files.
 
+### Retrieval scopes
+
+- **All chapters in a subject (default):** search every eligible chapter PDF for the chosen class and subject.
+- **Specific chapter:** search a single selected PDF, including explicitly selected supplements.
+- **All subjects in a class:** search across available chapter PDFs for that class.
+- **My PDF:** private upload, local mode only.
+
+The query is embedded once, each eligible normalized FAISS IndexFlatIP is searched for its local top-k, and results are sorted by score across documents before taking the global top-k. Source IDs now include document, class, subject, chapter and PDF page metadata. Known supplements (answer keys, preliminary pages and an appendix) in the recovered collection are excluded from broad scopes; other PDFs remain searchable. Verified filename aliases make coded Class XII physics chapter names readable. The catalog's original keys remain unchanged.
+
+Existing disk indexes are reused because the embedding model, chunker and cache-key format are unchanged. A bounded 64-entry in-process cache avoids repeatedly reading unchanged indexes; first searches may be slower. Uploads bypass the cache. Subject and class searches cost more as the number of documents increases; no reranker or automatic scope expansion is enabled.
+
+Regression example: choose Class 12 / Physics / All chapters in a subject and ask for the image of a 4 cm object 30 cm from a convex lens of focal length 20 cm. Expected image distance +60 cm, magnification -2, height -8 cm, real/inverted/enlarged. The recovered collection includes Ray Optics (Part-II/leph201.pdf). Actual live retrieval and answer accuracy require local testing.
+
 ### Tests
 
 ```powershell
@@ -65,7 +79,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Core tests cover catalog discovery, invalid FAISS IDs, context budgeting, abstention, citation handling, and mocked native LM Studio requests and response handling. Similarity is not calibrated confidence; citation IDs are checked for membership, not entailment. OCR and full chapter summarization are not implemented.
+Core tests cover catalog discovery, invalid FAISS IDs, context budgeting, abstention, citation handling, mocked native LM Studio requests and response handling, strict scope filtering, global ranking with one embedding, distinct document citations and in-process cache invalidation. Similarity is not calibrated confidence; citation IDs are checked for membership, not entailment. OCR and full chapter summarization are not implemented.
 
 ## Deployment preparation
 

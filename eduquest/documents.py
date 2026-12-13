@@ -1,7 +1,7 @@
 from pathlib import Path
 import hashlib
 import re
-import fitz
+import pymupdf as fitz
 
 MAX_PDF_BYTES = 25 * 1024 * 1024
 MAX_PAGES = 350

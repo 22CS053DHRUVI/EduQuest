@@ -3,7 +3,7 @@ import numpy as np
 from eduquest.retrieval import valid_hits
 from eduquest.pipeline import Pipeline, build_prompt
 from eduquest.documents import catalog, pdf_pages
-import fitz
+import pymupdf as fitz
 
 def test_invalid_ids():
     assert len(valid_hits([.9,.8,.7,float('nan')],[0,-1,99,0],[{'page':1,'text':'x'}],.2))==1
